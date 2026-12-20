@@ -33,11 +33,14 @@ const itemSchema = new mongoose.Schema({
 });
 
 // Custom validation: expiresOn must not be before boughtOn
-itemSchema.pre('validate', function(next) {
-  if (this.boughtOn && this.expiresOn && this.expiresOn < this.boughtOn) {
-    this.invalidate('expiresOn', 'expiresOn must not be before boughtOn');
+itemSchema.pre('validate', function() {
+  if (
+    this.boughtOn &&
+     this.expiresOn &&
+      this.expiresOn < this.boughtOn) {
+    this.invalidate('expiresOn', 
+      'expiresOn must not be before boughtOn');
   }
-  next();
 });
 
 module.exports = mongoose.model('Item', itemSchema);
