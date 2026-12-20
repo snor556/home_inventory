@@ -5,15 +5,22 @@ const app = express()
 const port = process.env.PORT
 
 const itemRoutes = require('./routes/itemRoutes.js')
+const errorHandler = require('./middleware/errorHandler.js')
+
 
 app.use(express.json())
 
 app.get('/',(req,res) => {
     res.send("backend working")
 })
+
+//routes
 app.use("/api/items",itemRoutes);
 
 
+//middleware
+app.use(notFound)
+app.use(errorHandler)
 
 connect_DB().then(() => {
 app.listen(port , () => {

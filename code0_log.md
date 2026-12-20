@@ -1,0 +1,1 @@
+1. generating schema for the item model -> defined the variable and the type of data that would be needed in it. provided the information where to create the file and what to do , so reduced the manual labour of it
