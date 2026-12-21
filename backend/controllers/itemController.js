@@ -1,6 +1,7 @@
 //add item
 const Item = require('../models/Item.js');
-let Items = require('../models/Item.js')
+// let Items = require('../models/Item.js')
+const {getItemStatus} = require('../utils/itemStatus.js')
 
 const createItem = async (req, res, next) => {
     try {
@@ -20,7 +21,7 @@ const createItem = async (req, res, next) => {
 
         }
 
-        const item = await Items.create({
+        const item = await Item.create({
             name,
             quantity,
             unit,
@@ -136,6 +137,25 @@ const updateItem = async (req, res, next) => {
 
 const getAllItems = async (req, res, next) => {
     try {
+        const { status } = req.query;
+
+        // 2. Define allowed statuses
+        const allowedStatuses = [
+            "expired",
+            "expiring-soon",
+            "fresh",
+            "no-expiry"
+        ];
+
+        // 3. Validate requested status
+        if (status !== undefined && !allowedStatuses.includes(status)) {
+            return res.status(400).json({
+                message: "Invalid status filter"
+            });
+        }
+
+
+
         const allItems = await Item.find()
         if (allItems.length == 0) {
             return res.status(200).json({
@@ -143,9 +163,18 @@ const getAllItems = async (req, res, next) => {
                 items: []
             })
         }
+        const itemsWithStatus = allItems.map(item => ({
+            ...item.toObject(),
+            status: getItemStatus(item.expiresOn)
+        }));
+
+        // 7. Filter items based on requested status
+        const filteredItems = status
+            ? itemsWithStatus.filter(item => item.status === status)
+            : itemsWithStatus
         return res.status(200).json({
             message: "All items recieved Successfully",
-            items: allItems
+            items: filteredItems
         })
 
     } catch (error) {
@@ -153,4 +182,22 @@ const getAllItems = async (req, res, next) => {
     }
 }
 
-module.exports = { createItem, getItem, getItemById, deleteItem, updateItem, getAllItems }
+
+const getFinishedItems = async (req, res, next) => {
+    try {
+        const finishedItems = await Item.find({
+            quantity: 0
+        });
+
+        return res.status(200).json({
+            message: "Finished items retrieved successfully",
+            items: finishedItems
+        });
+
+    } catch (error) {
+        next(error);
+    }
+};
+
+
+module.exports = { createItem, getItem, getItemById, deleteItem, updateItem, getAllItems, getFinishedItems }

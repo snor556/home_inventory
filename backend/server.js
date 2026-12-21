@@ -1,14 +1,15 @@
 require('dotenv').config();
 const express = require("express")
+const cors = require('cors')
 const connect_DB = require('./config/db')
 const app = express()
 const port = process.env.PORT
 
 const itemRoutes = require('./routes/itemRoutes.js')
-const errorHandler = require('./middleware/errorHandler.js')
-
-
+const {notFound , errorHandler} = require('./middleware/errorHandler.js')
 app.use(express.json())
+app.use(cors())
+
 
 app.get('/',(req,res) => {
     res.send("backend working")

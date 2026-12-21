@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Home Inventory</title>
+  </head>
+  <body>
+    <div class="app">
+      <header class="app-header">
+        <div>
+          <h1>Home Inventory</h1>
+          <p class="subtitle">Track groceries at home and see what needs restocking.</p>
+        </div>
+        <div id="summary" class="summary" aria-live="polite"></div>
+      </header>
+
+      <main>
+        <section class="card" aria-labelledby="form-title">
+          <div class="card-head">
+            <h2 id="form-title">Add item</h2>
+            <button type="button" id="cancel-edit" class="btn btn-ghost hidden">Cancel edit</button>
+          </div>
+
+          <form id="item-form" class="item-form" novalidate>
+            <div class="field">
+              <label for="name">Name *</label>
+              <input id="name" name="name" type="text" placeholder="e.g. Rice" required />
+            </div>
+
+            <div class="field">
+              <label for="category">Category *</label>
+              <input id="category" name="category" type="text" placeholder="e.g. Grains" required />
+            </div>
+
+            <div class="field">
+              <label for="quantity">Quantity *</label>
+              <input id="quantity" name="quantity" type="number" min="0" step="any" placeholder="0" required />
+            </div>
+
+            <div class="field">
+              <label for="unit">Unit *</label>
+              <select id="unit" name="unit" required>
+                <option value="">Select unit</option>
+                <option value="kg">kg</option>
+                <option value="g">g</option>
+                <option value="litre">litre</option>
+                <option value="ml">ml</option>
+                <option value="pcs">pcs</option>
+                <option value="pack">pack</option>
+              </select>
+            </div>
+
+            <div class="field">
+              <label for="minQuantity">Minimum quantity</label>
+              <input id="minQuantity" name="minQuantity" type="number" min="0" step="any" placeholder="1" />
+            </div>
+
+            <div class="field">
+              <label for="boughtOn">Bought on</label>
+              <input id="boughtOn" name="boughtOn" type="date" />
+            </div>
+
+            <div class="field">
+              <label for="expiresOn">Expires on</label>
+              <input id="expiresOn" name="expiresOn" type="date" />
+            </div>
+
+            <div class="form-actions">
+              <button type="submit" id="submit-btn" class="btn btn-primary">Add item</button>
+              <button type="button" id="reset-btn" class="btn btn-ghost">Clear</button>
+            </div>
+          </form>
+
+          <p id="form-message" class="message" role="status" aria-live="polite"></p>
+        </section>
+
+        <section class="card" aria-labelledby="list-title">
+          <div class="card-head">
+            <h2 id="list-title">Inventory</h2>
+            <span id="count" class="muted"></span>
+          </div>
+
+          <form id="search-form" class="search-form" role="search">
+            <input
+              id="search-input"
+              type="search"
+              placeholder="Search by exact item name"
+              aria-label="Search by exact item name"
+            />
+            <button type="submit" class="btn">Search</button>
+            <button type="button" id="clear-search" class="btn btn-ghost">Show all</button>
+          </form>
+
+          <p id="list-message" class="message" role="status" aria-live="polite"></p>
+          <div id="items-container" class="items-grid"></div>
+        </section>
+      </main>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
