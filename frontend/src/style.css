@@ -340,12 +340,41 @@ select:focus {
 
 /* ---------- filter tabs ---------- */
 
+.list-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin: 4px 0 8px;
+  border-bottom: 1px solid var(--border);
+}
+
 .tabs {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
-  margin: 4px 0 8px;
-  border-bottom: 1px solid var(--border);
+  margin: 0;
+}
+
+.category-filter {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-bottom: 6px;
+}
+
+.category-filter label {
+  color: var(--muted);
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+
+.category-filter select {
+  width: auto;
+  min-width: 175px;
+  padding: 6px 8px;
+  font-size: 0.85rem;
 }
 
 .tab {

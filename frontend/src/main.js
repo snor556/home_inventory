@@ -3,8 +3,10 @@ import { createItemForm } from './components/ItemForm.js'
 import { createItemList } from './components/ItemList.js'
 import * as api from './services/api.js'
 import { getExpiryInfo, isExpiring } from './utils/itemStatus.js'
+import { ITEM_CATEGORIES } from './constants/categories.js'
 
 const tabsEl = document.getElementById('filter-tabs')
+const categoryFilter = document.getElementById('category-filter')
 const itemsContainer = document.getElementById('items-container')
 const listMessage = document.getElementById('list-message')
 const countLabel = document.getElementById('count')
@@ -13,6 +15,13 @@ const summaryEl = document.getElementById('summary')
 const searchForm = document.getElementById('search-form')
 const searchInput = document.getElementById('search-input')
 const clearSearchBtn = document.getElementById('clear-search')
+
+ITEM_CATEGORIES.forEach((category) => {
+  const option = document.createElement('option')
+  option.value = category
+  option.textContent = category
+  categoryFilter.appendChild(option)
+})
 
 const FILTERS = [
   { key: 'all', label: 'All' },
@@ -24,6 +33,7 @@ const state = {
   items: [],
   query: null,
   filter: 'all',
+  category: '',
   loading: false,
   error: null,
   busy: false,
@@ -61,9 +71,14 @@ function filterItems(items, filter) {
 }
 
 function getEmptyMessage() {
-  if (state.query) return `No item found with the exact name "${state.query}".`
+  if (state.query) {
+    return state.category
+      ? `No item named "${state.query}" found in ${state.category}.`
+      : `No item found with the exact name "${state.query}".`
+  }
   if (state.filter === 'finished') return 'No finished items. Items with quantity 0 appear here.'
   if (state.filter === 'expiring') return 'No items are expiring soon or expired.'
+  if (state.category) return `No items in ${state.category} yet.`
   return 'No items yet. Add your first item using the form above.'
 }
 
@@ -126,8 +141,9 @@ function render() {
   const visible = filterItems(state.items, state.filter)
   const total = state.items.length
 
-  if (state.query || state.filter !== 'all') {
-    countLabel.textContent = `${visible.length} of ${total} ${total === 1 ? 'item' : 'items'}`
+  if (state.query || state.filter !== 'all' || state.category) {
+    const categoryText = state.category ? ` in ${state.category}` : ''
+    countLabel.textContent = `${visible.length} of ${total} ${total === 1 ? 'item' : 'items'}${categoryText}`
   } else {
     countLabel.textContent = `${visible.length} ${visible.length === 1 ? 'item' : 'items'}`
   }
@@ -145,7 +161,16 @@ async function loadItems(query = state.query) {
   render()
 
   try {
-    state.items = query ? await api.searchItems(query) : await api.getItems()
+    if (query) {
+      // The search endpoint returns one item; apply the category filter here.
+      let results = await api.searchItems(query)
+      if (state.category) {
+        results = results.filter((item) => item.category === state.category)
+      }
+      state.items = results
+    } else {
+      state.items = await api.getItems(state.category || undefined)
+    }
   } catch (error) {
     state.items = []
     state.error = api.getErrorMessage(error)
@@ -161,15 +186,7 @@ async function handleFormSubmit(values, editingId) {
   if (editingId) {
     await api.updateItem(editingId, values)
   } else {
-    const created = await api.createItem(values)
-    // The backend currently drops category on create; save it right after.
-    if (values.category && created?._id && created.category !== values.category) {
-      try {
-        await api.updateItem(created._id, { category: values.category })
-      } catch {
-        // The item was created; the next list load will still succeed.
-      }
-    }
+    await api.createItem(values)
   }
 
   const message = editingId
@@ -177,6 +194,8 @@ async function handleFormSubmit(values, editingId) {
     : `"${values.name}" added.`
 
   searchInput.value = ''
+  categoryFilter.value = ''
+  state.category = ''
   state.filter = 'all'
   await loadItems(null)
   return message
@@ -191,6 +210,8 @@ async function handleDelete(item) {
     await api.deleteItem(item._id)
     if (form.isEditing(item._id)) form.reset()
     searchInput.value = ''
+    categoryFilter.value = ''
+    state.category = ''
     state.filter = 'all'
     await loadItems(null)
     setListMessage(`"${item.name}" deleted.`, 'success')
@@ -240,6 +261,11 @@ tabsEl.addEventListener('click', (event) => {
   if (!button) return
   state.filter = button.dataset.filter
   render()
+})
+
+categoryFilter.addEventListener('change', () => {
+  state.category = categoryFilter.value
+  loadItems(state.query)
 })
 
 /* ---------- init ---------- */

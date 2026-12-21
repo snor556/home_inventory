@@ -38,15 +38,23 @@
               aria-label="Search by exact item name"
             />
             <button type="submit" class="btn">Search</button>
-            <button type="button" id="clear-search" class="btn btn-ghost">Show all</button>
+            <button type="button" id="clear-search" class="btn btn-ghost">Clear search</button>
           </form>
 
-          <div
-            id="filter-tabs"
-            class="tabs"
-            role="tablist"
-            aria-label="Filter items"
-          ></div>
+          <div class="list-controls">
+            <div
+              id="filter-tabs"
+              class="tabs"
+              role="tablist"
+              aria-label="Filter items"
+            ></div>
+            <div class="category-filter">
+              <label for="category-filter">Category</label>
+              <select id="category-filter" aria-label="Filter items by category">
+                <option value="">All categories</option>
+              </select>
+            </div>
+          </div>
 
           <p id="list-message" class="message" role="status" aria-live="polite"></p>
           <div id="items-container" class="items-grid"></div>

@@ -1,36 +1,84 @@
 //add item
 const Item = require('../models/Item.js');
-let Items = require('../models/Item.js')
+const { ITEM_CATEGORIES } = require('../constants/categories.js');
+const { getItemStatus } = require('../utils/itemStatus.js');
+
+const ALLOWED_STATUSES = ['fresh', 'expiring-soon', 'expired', 'no-expiry'];
+const ALLOWED_REASONS = ['bought', 'used', 'wasted'];
+const UPDATE_FIELDS = ['name', 'category', 'quantity', 'unit', 'minQuantity', 'boughtOn', 'expiresOn'];
+
+const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const normalizeName = (name) => (typeof name === 'string' ? name.trim() : '');
+
+// Attach computed expiry status to API responses without storing it in MongoDB.
+const serializeItem = (doc) => {
+    const item = typeof doc.toObject === 'function' ? doc.toObject() : { ...doc };
+    const status = getItemStatus(item.expiresOn);
+    return { ...item, status, expiryStatus: status };
+};
+
+const findDuplicateName = async (name, excludeId) => {
+    const query = { name: { $regex: `^${escapeRegex(name)}$`, $options: 'i' } };
+    if (excludeId) query._id = { $ne: excludeId };
+    return Item.findOne(query);
+};
 
 const createItem = async (req, res, next) => {
     try {
         //all information about items recieved from the user
         const { name, category, quantity, unit, minQuantity, boughtOn, expiresOn } = req.body
 
-        //validate
-        if (!name
-            || !category
-            || quantity == undefined
-            || unit == undefined
-        ) {
-
+        //validate required fields
+        const trimmedName = normalizeName(name)
+        if (!trimmedName) {
             return res.status(400).json({
-                message: "all fields are required"
+                message: "name is required"
             });
-
+        }
+        if (quantity === undefined || quantity === null || quantity === '') {
+            return res.status(400).json({
+                message: "quantity is required"
+            });
+        }
+        if (unit === undefined || unit === null || unit === '') {
+            return res.status(400).json({
+                message: "unit is required"
+            });
         }
 
-        const item = await Items.create({
-            name,
+        const trimmedCategory = typeof category === 'string' ? category.trim() : category
+        if (
+            trimmedCategory !== undefined &&
+            trimmedCategory !== null &&
+            trimmedCategory !== '' &&
+            !ITEM_CATEGORIES.includes(trimmedCategory)
+        ) {
+            return res.status(400).json({
+                message: `category must be one of: ${ITEM_CATEGORIES.join(', ')}`
+            });
+        }
+
+        const duplicate = await findDuplicateName(trimmedName)
+        if (duplicate) {
+            return res.status(409).json({
+                message: `item with name "${trimmedName}" already exists`
+            });
+        }
+
+        const itemData = {
+            name: trimmedName,
             quantity,
-            unit,
-            minQuantity,
-            boughtOn,
-            expiresOn
-        })
+            unit
+        }
+        if (trimmedCategory) itemData.category = trimmedCategory
+        if (minQuantity !== undefined) itemData.minQuantity = minQuantity
+        if (boughtOn !== undefined) itemData.boughtOn = boughtOn
+        if (expiresOn !== undefined) itemData.expiresOn = expiresOn
+
+        const item = await Item.create(itemData)
         return res.status(201).json({
             message: "item created Successfully",
-            item
+            item: serializeItem(item)
         })
 
     } catch (error) {
@@ -55,7 +103,7 @@ const getItem = async (req, res, next) => {
 
         return res.status(200).json({
             message: "data's is present",
-            items
+            items: serializeItem(items)
         })
 
     } catch (error) {
@@ -81,7 +129,7 @@ const getItemById = async (req, res, next) => {
         }
         return res.status(200).json({
             message: "found the element",
-            item
+            item: serializeItem(item)
         })
 
     } catch (error) {
@@ -92,16 +140,16 @@ const getItemById = async (req, res, next) => {
 const deleteItem = async (req, res, next) => {
     const { id } = req.params
     try {
-        if (!id || id == undefined) {
+        if (!id) {
             return res.status(400).json({
-                message: "invalid element"
+                message: "invalid id"
             })
         }
 
         const item = await Item.findByIdAndDelete(id);
         if (!item) {
-            return res.status(400).json({
-                message: "nothing present"
+            return res.status(404).json({
+                message: "item not found"
             })
         }
         return res.status(200).json({
@@ -116,17 +164,68 @@ const deleteItem = async (req, res, next) => {
 const updateItem = async (req, res, next) => {
     try {
         const { id } = req.params
+        const body = req.body || {}
+        const providedFields = UPDATE_FIELDS.filter((field) =>
+            Object.prototype.hasOwnProperty.call(body, field)
+        )
 
-        const updatedData = req.body
+        if (providedFields.length === 0) {
+            return res.status(400).json({
+                message: "no fields provided to update"
+            })
+        }
 
-        const changedItem = await Item.findByIdAndUpdate(id, updatedData)
-        if (!changedItem) {
+        const item = await Item.findById(id)
+        if (!item) {
             return res.status(404).json({
                 message: "item not found"
             })
         }
+
+        if (providedFields.includes('name')) {
+            const trimmedName = normalizeName(body.name)
+            if (!trimmedName) {
+                return res.status(400).json({
+                    message: "name cannot be empty"
+                })
+            }
+            const duplicate = await findDuplicateName(trimmedName, item._id)
+            if (duplicate) {
+                return res.status(409).json({
+                    message: `item with name "${trimmedName}" already exists`
+                })
+            }
+            item.name = trimmedName
+        }
+
+        if (providedFields.includes('category')) {
+            const trimmedCategory = typeof body.category === 'string'
+                ? body.category.trim()
+                : body.category
+            if (trimmedCategory === null || trimmedCategory === '') {
+                item.category = undefined
+            } else if (!ITEM_CATEGORIES.includes(trimmedCategory)) {
+                return res.status(400).json({
+                    message: `category must be one of: ${ITEM_CATEGORIES.join(', ')}`
+                })
+            } else {
+                item.category = trimmedCategory
+            }
+        }
+
+        for (const field of ['quantity', 'unit', 'minQuantity', 'boughtOn', 'expiresOn']) {
+            if (providedFields.includes(field)) {
+                item[field] = body[field]
+            }
+        }
+
+        await item.save()
+
+        const serialized = serializeItem(item)
         return res.status(200).json({
-            changedItem
+            message: "item updated successfully",
+            changedItem: serialized,
+            item: serialized
         })
 
     } catch (error) {
@@ -136,16 +235,41 @@ const updateItem = async (req, res, next) => {
 
 const getAllItems = async (req, res, next) => {
     try {
-        const allItems = await Item.find()
-        if (allItems.length == 0) {
+        const { category, status } = req.query
+
+        if (category && !ITEM_CATEGORIES.includes(category)) {
+            return res.status(400).json({
+                message: `category must be one of: ${ITEM_CATEGORIES.join(', ')}`
+            })
+        }
+
+        if (status && !ALLOWED_STATUSES.includes(status)) {
+            return res.status(400).json({
+                message: `status must be one of: ${ALLOWED_STATUSES.join(', ')}`
+            })
+        }
+
+        const filter = category ? { category } : {}
+        const allItems = await Item.find(filter)
+        let serializedItems = allItems.map(serializeItem)
+
+        if (status) {
+            serializedItems = serializedItems.filter((item) => item.status === status)
+        }
+
+        if (serializedItems.length == 0) {
             return res.status(200).json({
-                message: "There are no items",
+                message: category
+                    ? `There are no items in ${category}`
+                    : "There are no items",
                 items: []
             })
         }
         return res.status(200).json({
-            message: "All items recieved Successfully",
-            items: allItems
+            message: category
+                ? `Items in ${category} recieved Successfully`
+                : "All items recieved Successfully",
+            items: serializedItems
         })
 
     } catch (error) {
@@ -153,7 +277,7 @@ const getAllItems = async (req, res, next) => {
     }
 }
 
-// NEW: PATCH /api/items/:id/stock handler
+// PATCH /api/items/:id/stock handler
 const patchItemStock = async (req, res, next) => {
     try {
         const { id } = req.params
@@ -174,10 +298,9 @@ const patchItemStock = async (req, res, next) => {
         }
 
         // Validate reason is one of the allowed values
-        const allowedReasons = ['bought', 'used', 'wasted']
-        if (!reason || !allowedReasons.includes(reason)) {
+        if (!reason || !ALLOWED_REASONS.includes(reason)) {
             return res.status(400).json({
-                message: `reason must be one of: ${allowedReasons.join(', ')}`
+                message: `reason must be one of: ${ALLOWED_REASONS.join(', ')}`
             })
         }
 
@@ -200,9 +323,8 @@ const patchItemStock = async (req, res, next) => {
         }
 
         // Update the item's quantity
-        const updatedItem = await Item.findByIdAndUpdate(id, {
-            quantity: newQuantity
-        })
+        item.quantity = newQuantity
+        await item.save()
 
         // Create and save a StockLog entry
         const StockLog = require('../models/StockLog')
@@ -216,7 +338,7 @@ const patchItemStock = async (req, res, next) => {
         // Return the updated item and log entry
         return res.status(200).json({
             message: "Stock updated successfully",
-            item: updatedItem,
+            item: serializeItem(item),
             stockLog: stockLog
         })
 
@@ -229,16 +351,47 @@ const getFinishedItems = async (req, res, next) => {
     try {
         const finishedItems = await Item.find({
             quantity: 0
-        });
+        })
 
         return res.status(200).json({
             message: "Finished items retrieved successfully",
-            items: finishedItems
-        });
+            items: finishedItems.map(serializeItem)
+        })
 
     } catch (error) {
         next(error);
     }
 }
 
-module.exports = { createItem, getItem, getItemById, deleteItem, updateItem, getAllItems, getFinishedItems, patchItemStock }
+const getLowStockItems = async (req, res, next) => {
+    try {
+        const allItems = await Item.find()
+        const lowStockItems = allItems
+            .filter((item) => {
+                const quantity = Number(item.quantity ?? 0)
+                const minQuantity = Number(item.minQuantity ?? 1)
+                return quantity <= minQuantity
+            })
+            .map(serializeItem)
+
+        return res.status(200).json({
+            message: "Low stock items retrieved successfully",
+            items: lowStockItems
+        })
+
+    } catch (error) {
+        next(error);
+    }
+}
+
+module.exports = {
+    createItem,
+    getItem,
+    getItemById,
+    deleteItem,
+    updateItem,
+    getAllItems,
+    getFinishedItems,
+    getLowStockItems,
+    patchItemStock
+}

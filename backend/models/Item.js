@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { ITEM_CATEGORIES } = require('../constants/categories.js');
 
 const itemSchema = new mongoose.Schema({
   name: {
@@ -7,7 +8,8 @@ const itemSchema = new mongoose.Schema({
     trim: true
   },
   category: {
-    type: String
+    type: String,
+    enum: ITEM_CATEGORIES
   },
   quantity: {
     type: Number,
@@ -31,6 +33,12 @@ const itemSchema = new mongoose.Schema({
 }, {
   timestamps: true
 });
+
+// Case-insensitive uniqueness for item names at the database level too.
+itemSchema.index(
+  { name: 1 },
+  { unique: true, collation: { locale: 'en', strength: 2 } }
+);
 
 // Custom validation: expiresOn must not be before boughtOn
 itemSchema.pre('validate', function() {

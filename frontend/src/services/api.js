@@ -24,8 +24,12 @@ async function request(config) {
   }
 }
 
-export async function getItems() {
-  const data = await request({ method: 'get', url: '/items' })
+export async function getItems(category) {
+  const data = await request({
+    method: 'get',
+    url: '/items',
+    params: category ? { category } : undefined,
+  })
   return data.items || []
 }
 

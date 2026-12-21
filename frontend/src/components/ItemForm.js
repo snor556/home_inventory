@@ -1,4 +1,18 @@
 import { toDateInputValue } from '../utils/itemStatus.js'
+import { ITEM_CATEGORIES } from '../constants/categories.js'
+
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;')
+}
+
+const CATEGORY_OPTIONS = ITEM_CATEGORIES
+  .map((category) => `<option value="${escapeHtml(category)}">${escapeHtml(category)}</option>`)
+  .join('')
 
 const FORM_MARKUP = `
   <form id="item-form" class="item-form" novalidate>
@@ -9,7 +23,10 @@ const FORM_MARKUP = `
 
     <div class="field">
       <label for="category">Category *</label>
-      <input id="category" name="category" type="text" placeholder="e.g. Grains" autocomplete="off" required />
+      <select id="category" name="category" required>
+        <option value="">Select category</option>
+        ${CATEGORY_OPTIONS}
+      </select>
     </div>
 
     <div class="field">
@@ -103,7 +120,7 @@ export function createItemForm({ mount, titleEl, cancelButton, onSubmit }) {
     const expiresOn = fields.expiresOn.value
 
     if (!name) return invalid(fields.name, 'Name is required.')
-    if (!category) return invalid(fields.category, 'Category is required.')
+    if (!category) return invalid(fields.category, 'Please select a category.')
     if (quantityRaw === '') return invalid(fields.quantity, 'Quantity is required.')
 
     const quantity = Number(quantityRaw)
