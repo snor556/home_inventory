@@ -1,7 +1,6 @@
 //add item
 const Item = require('../models/Item.js');
-// let Items = require('../models/Item.js')
-const {getItemStatus} = require('../utils/itemStatus.js')
+let Items = require('../models/Item.js')
 
 const createItem = async (req, res, next) => {
     try {
@@ -21,7 +20,7 @@ const createItem = async (req, res, next) => {
 
         }
 
-        const item = await Item.create({
+        const item = await Items.create({
             name,
             quantity,
             unit,
@@ -137,25 +136,6 @@ const updateItem = async (req, res, next) => {
 
 const getAllItems = async (req, res, next) => {
     try {
-        const { status } = req.query;
-
-        // 2. Define allowed statuses
-        const allowedStatuses = [
-            "expired",
-            "expiring-soon",
-            "fresh",
-            "no-expiry"
-        ];
-
-        // 3. Validate requested status
-        if (status !== undefined && !allowedStatuses.includes(status)) {
-            return res.status(400).json({
-                message: "Invalid status filter"
-            });
-        }
-
-
-
         const allItems = await Item.find()
         if (allItems.length == 0) {
             return res.status(200).json({
@@ -163,18 +143,9 @@ const getAllItems = async (req, res, next) => {
                 items: []
             })
         }
-        const itemsWithStatus = allItems.map(item => ({
-            ...item.toObject(),
-            status: getItemStatus(item.expiresOn)
-        }));
-
-        // 7. Filter items based on requested status
-        const filteredItems = status
-            ? itemsWithStatus.filter(item => item.status === status)
-            : itemsWithStatus
         return res.status(200).json({
             message: "All items recieved Successfully",
-            items: filteredItems
+            items: allItems
         })
 
     } catch (error) {
@@ -182,6 +153,77 @@ const getAllItems = async (req, res, next) => {
     }
 }
 
+// NEW: PATCH /api/items/:id/stock handler
+const patchItemStock = async (req, res, next) => {
+    try {
+        const { id } = req.params
+        const { change, reason } = req.body
+
+        // Validate id exists and is provided
+        if (!id || id == undefined) {
+            return res.status(400).json({
+                message: "invalid id"
+            })
+        }
+
+        // Validate change is a number
+        if (typeof change !== 'number' || isNaN(change)) {
+            return res.status(400).json({
+                message: "change must be a number"
+            })
+        }
+
+        // Validate reason is one of the allowed values
+        const allowedReasons = ['bought', 'used', 'wasted']
+        if (!reason || !allowedReasons.includes(reason)) {
+            return res.status(400).json({
+                message: `reason must be one of: ${allowedReasons.join(', ')}`
+            })
+        }
+
+        // Find the item by ID
+        const item = await Item.findById(id)
+        if (!item) {
+            return res.status(404).json({
+                message: "item not found"
+            })
+        }
+
+        // Calculate new quantity
+        const newQuantity = item.quantity + change
+
+        // Reject if new quantity would be negative
+        if (newQuantity < 0) {
+            return res.status(400).json({
+                message: "cannot make quantity negative"
+            })
+        }
+
+        // Update the item's quantity
+        const updatedItem = await Item.findByIdAndUpdate(id, {
+            quantity: newQuantity
+        })
+
+        // Create and save a StockLog entry
+        const StockLog = require('../models/StockLog')
+        const stockLog = await StockLog.create({
+            itemId: id,
+            change,
+            reason,
+            date: new Date()
+        })
+
+        // Return the updated item and log entry
+        return res.status(200).json({
+            message: "Stock updated successfully",
+            item: updatedItem,
+            stockLog: stockLog
+        })
+
+    } catch (error) {
+        next(error);
+    }
+}
 
 const getFinishedItems = async (req, res, next) => {
     try {
@@ -197,7 +239,6 @@ const getFinishedItems = async (req, res, next) => {
     } catch (error) {
         next(error);
     }
-};
+}
 
-
-module.exports = { createItem, getItem, getItemById, deleteItem, updateItem, getAllItems, getFinishedItems }
+module.exports = { createItem, getItem, getItemById, deleteItem, updateItem, getAllItems, getFinishedItems, patchItemStock }
