@@ -318,6 +318,89 @@ select:focus {
   color: var(--danger);
 }
 
+.badge-success {
+  background: var(--success-bg);
+  color: var(--success);
+}
+
+.badge-neutral {
+  background: #edf0ee;
+  color: #4b5a50;
+}
+
+.badge-finished {
+  background: #e9ecef;
+  color: #495057;
+}
+
+.input-error {
+  border-color: var(--danger) !important;
+  background: #fffafa !important;
+}
+
+/* ---------- filter tabs ---------- */
+
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 4px 0 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  appearance: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  border-radius: 6px 6px 0 0;
+  margin-bottom: -1px;
+  padding: 8px 12px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tab:hover {
+  color: var(--text);
+  background: #f2f6f3;
+}
+
+.tab[aria-selected='true'] {
+  color: var(--accent-dark);
+  border-bottom-color: var(--accent);
+}
+
+.tab-count {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #e7ede9;
+  color: #3c4a42;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.tab[aria-selected='true'] .tab-count {
+  background: var(--accent);
+  color: #fff;
+}
+
+.empty-state {
+  grid-column: 1 / -1;
+  margin: 8px 0 0;
+  padding: 24px 16px;
+  border: 1px dashed var(--border);
+  border-radius: 9px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
 .item-details {
   display: grid;
   gap: 4px;

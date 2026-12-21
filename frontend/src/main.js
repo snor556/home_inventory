@@ -1,123 +1,73 @@
 import './style.css'
-import {
-  listItems,
-  searchItems,
-  createItem,
-  updateItem,
-  deleteItem,
-} from './api.js'
+import { createItemForm } from './components/ItemForm.js'
+import { createItemList } from './components/ItemList.js'
+import * as api from './services/api.js'
+import { getExpiryInfo, isExpiring } from './utils/itemStatus.js'
 
-const form = document.getElementById('item-form')
-const formTitle = document.getElementById('form-title')
-const submitBtn = document.getElementById('submit-btn')
-const resetBtn = document.getElementById('reset-btn')
-const cancelEditBtn = document.getElementById('cancel-edit')
-const formMessage = document.getElementById('form-message')
-
-const nameInput = document.getElementById('name')
-const categoryInput = document.getElementById('category')
-const quantityInput = document.getElementById('quantity')
-const unitInput = document.getElementById('unit')
-const minQuantityInput = document.getElementById('minQuantity')
-const boughtOnInput = document.getElementById('boughtOn')
-const expiresOnInput = document.getElementById('expiresOn')
-
-const searchForm = document.getElementById('search-form')
-const searchInput = document.getElementById('search-input')
-const clearSearchBtn = document.getElementById('clear-search')
-
+const tabsEl = document.getElementById('filter-tabs')
 const itemsContainer = document.getElementById('items-container')
 const listMessage = document.getElementById('list-message')
 const countLabel = document.getElementById('count')
 const summaryEl = document.getElementById('summary')
 
+const searchForm = document.getElementById('search-form')
+const searchInput = document.getElementById('search-input')
+const clearSearchBtn = document.getElementById('clear-search')
+
+const FILTERS = [
+  { key: 'all', label: 'All' },
+  { key: 'finished', label: 'Finished' },
+  { key: 'expiring', label: 'Expiring' },
+]
+
 const state = {
   items: [],
-  editingId: null,
   query: null,
+  filter: 'all',
   loading: false,
-  busy: false,
   error: null,
+  busy: false,
 }
+
+const form = createItemForm({
+  mount: document.getElementById('item-form-root'),
+  titleEl: document.getElementById('form-title'),
+  cancelButton: document.getElementById('cancel-edit'),
+  onSubmit: handleFormSubmit,
+})
+
+const itemList = createItemList({
+  mount: itemsContainer,
+  onEdit: (item) => form.startEdit(item),
+  onDelete: handleDelete,
+  onAdjustQuantity: handleAdjustQuantity,
+})
 
 /* ---------- helpers ---------- */
-
-function escapeHtml(value) {
-  return String(value ?? '')
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;')
-}
-
-function formatNumber(value) {
-  const num = Number(value)
-  if (!Number.isFinite(num)) return String(value ?? '—')
-  return Number.isInteger(num) ? String(num) : String(Math.round(num * 1000) / 1000)
-}
-
-function parseDateOnly(value) {
-  if (!value) return null
-  const parts = String(value).slice(0, 10).split('-').map(Number)
-  if (parts.length !== 3 || parts.some((n) => Number.isNaN(n))) return null
-  const [year, month, day] = parts
-  return new Date(year, month - 1, day)
-}
-
-function formatDate(value) {
-  const date = parseDateOnly(value)
-  if (!date) return '—'
-  return date.toLocaleDateString(undefined, {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-  })
-}
-
-function toDateInputValue(value) {
-  return value ? String(value).slice(0, 10) : ''
-}
-
-function getItemBadges(item) {
-  const badges = []
-  const quantity = Number(item.quantity ?? 0)
-  const minQuantity = Number(item.minQuantity ?? 1)
-
-  if (quantity <= 0) {
-    badges.push({ label: 'Out of stock', type: 'danger' })
-  } else if (quantity <= minQuantity) {
-    badges.push({ label: 'Low stock', type: 'warning' })
-  }
-
-  const expiry = parseDateOnly(item.expiresOn)
-  if (expiry) {
-    const today = new Date()
-    today.setHours(0, 0, 0, 0)
-    const days = Math.round((expiry - today) / 86400000)
-    if (days < 0) {
-      badges.push({ label: 'Expired', type: 'danger' })
-    } else if (days === 0) {
-      badges.push({ label: 'Expires today', type: 'warning' })
-    } else if (days <= 3) {
-      badges.push({ label: `Expires in ${days}d`, type: 'warning' })
-    }
-  }
-
-  return badges
-}
-
-/* ---------- rendering ---------- */
-
-function setFormMessage(text = '', type = '') {
-  formMessage.textContent = text
-  formMessage.className = `message ${type ? `message-${type}` : ''}`.trim()
-}
 
 function setListMessage(text = '', type = '') {
   listMessage.textContent = text
   listMessage.className = `message ${type ? `message-${type}` : ''}`.trim()
 }
+
+function filterItems(items, filter) {
+  if (filter === 'finished') {
+    return items.filter((item) => Number(item.quantity ?? 0) === 0)
+  }
+  if (filter === 'expiring') {
+    return items.filter((item) => isExpiring(item.expiresOn))
+  }
+  return items
+}
+
+function getEmptyMessage() {
+  if (state.query) return `No item found with the exact name "${state.query}".`
+  if (state.filter === 'finished') return 'No finished items. Items with quantity 0 appear here.'
+  if (state.filter === 'expiring') return 'No items are expiring soon or expired.'
+  return 'No items yet. Add your first item using the form above.'
+}
+
+/* ---------- rendering ---------- */
 
 function renderSummary() {
   if (state.loading || state.error) {
@@ -127,106 +77,63 @@ function renderSummary() {
 
   const total = state.items.length
   const lowStock = state.items.filter((item) => {
-    const qty = Number(item.quantity ?? 0)
-    return qty <= Number(item.minQuantity ?? 1)
+    const quantity = Number(item.quantity ?? 0)
+    return quantity > 0 && quantity <= Number(item.minQuantity ?? 1)
   }).length
-  const expired = state.items.filter((item) =>
-    getItemBadges(item).some((badge) => badge.label === 'Expired')
+  const finished = state.items.filter((item) => Number(item.quantity ?? 0) === 0).length
+  const expired = state.items.filter(
+    (item) => getExpiryInfo(item.expiresOn).key === 'expired'
   ).length
 
   const parts = [`<span class="chip">${total} ${total === 1 ? 'item' : 'items'}</span>`]
   if (lowStock > 0) parts.push(`<span class="chip chip-warning">${lowStock} low stock</span>`)
+  if (finished > 0) parts.push(`<span class="chip">${finished} finished</span>`)
   if (expired > 0) parts.push(`<span class="chip chip-danger">${expired} expired</span>`)
   summaryEl.innerHTML = parts.join('')
 }
 
-function itemCard(item) {
-  const quantity = Number(item.quantity ?? 0)
-  const minQuantity = Number(item.minQuantity ?? 1)
-  const id = escapeHtml(item._id)
-  const safeName = escapeHtml(item.name)
-  const badges = getItemBadges(item)
-  const badgeHtml = badges
-    .map((badge) => `<span class="badge badge-${badge.type}">${escapeHtml(badge.label)}</span>`)
-    .join('')
-
-  return `
-    <article class="item-card ${quantity <= 0 ? 'is-out' : ''}">
-      <div class="item-top">
-        <div>
-          <h3 class="item-name">${safeName}</h3>
-          <span class="category">${escapeHtml(item.category || 'Uncategorized')}</span>
-        </div>
-        <div class="badges">${badgeHtml}</div>
-      </div>
-
-      <dl class="item-details">
-        <div>
-          <dt>Quantity</dt>
-          <dd><strong>${escapeHtml(formatNumber(item.quantity))}</strong> ${escapeHtml(item.unit || '')}
-            <span class="muted">(min ${escapeHtml(formatNumber(minQuantity))})</span>
-          </dd>
-        </div>
-        <div>
-          <dt>Bought on</dt>
-          <dd>${escapeHtml(formatDate(item.boughtOn))}</dd>
-        </div>
-        <div>
-          <dt>Expires on</dt>
-          <dd>${escapeHtml(formatDate(item.expiresOn))}</dd>
-        </div>
-      </dl>
-
-      <div class="item-actions">
-        <div class="qty-controls" aria-label="Adjust quantity">
-          <button type="button" class="btn btn-small" data-action="decrease" data-id="${id}"
-            aria-label="Decrease quantity of ${safeName}" ${quantity <= 0 ? 'disabled' : ''}>−</button>
-          <button type="button" class="btn btn-small" data-action="increase" data-id="${id}"
-            aria-label="Increase quantity of ${safeName}">+</button>
-        </div>
-        <div class="action-buttons">
-          <button type="button" class="btn btn-small" data-action="edit" data-id="${id}">Edit</button>
-          <button type="button" class="btn btn-small btn-danger" data-action="delete" data-id="${id}">Delete</button>
-        </div>
-      </div>
-    </article>
-  `
+function renderTabs() {
+  tabsEl.innerHTML = FILTERS.map(({ key, label }) => {
+    const active = state.filter === key
+    const count = filterItems(state.items, key).length
+    return `
+      <button type="button" role="tab" class="tab${active ? ' active' : ''}"
+        aria-selected="${active}" data-filter="${key}">
+        ${label} <span class="tab-count">${count}</span>
+      </button>
+    `
+  }).join('')
 }
 
-function renderItems() {
+function render() {
   renderSummary()
+  renderTabs()
 
   if (state.loading) {
     countLabel.textContent = ''
     setListMessage('Loading items…')
-    itemsContainer.innerHTML = ''
+    itemList.render([], { emptyMessage: '' })
     return
   }
 
   if (state.error) {
     countLabel.textContent = ''
     setListMessage(state.error, 'error')
-    itemsContainer.innerHTML = ''
+    itemList.render([], { emptyMessage: '' })
     return
   }
 
+  const visible = filterItems(state.items, state.filter)
   const total = state.items.length
-  countLabel.textContent = state.query
-    ? `${total} result${total === 1 ? '' : 's'} for "${state.query}"`
-    : `${total} ${total === 1 ? 'item' : 'items'}`
 
-  if (total === 0) {
-    setListMessage(
-      state.query
-        ? 'No item found with that exact name.'
-        : 'No items yet. Add your first item using the form above.'
-    )
-    itemsContainer.innerHTML = ''
-    return
+  if (state.query || state.filter !== 'all') {
+    countLabel.textContent = `${visible.length} of ${total} ${total === 1 ? 'item' : 'items'}`
+  } else {
+    countLabel.textContent = `${visible.length} ${visible.length === 1 ? 'item' : 'items'}`
   }
 
   setListMessage('')
-  itemsContainer.innerHTML = state.items.map(itemCard).join('')
+  itemList.render(visible, { emptyMessage: getEmptyMessage() })
 }
 
 /* ---------- data loading ---------- */
@@ -235,145 +142,87 @@ async function loadItems(query = state.query) {
   state.query = query
   state.loading = true
   state.error = null
-  renderItems()
+  render()
 
   try {
-    state.items = query ? await searchItems(query) : await listItems()
+    state.items = query ? await api.searchItems(query) : await api.getItems()
   } catch (error) {
-    // Backend responds 400 "item not found" when a search has no match.
-    if (query && /not found/i.test(error.message)) {
-      state.items = []
-    } else {
-      state.items = []
-      state.error = error.message
-    }
+    state.items = []
+    state.error = api.getErrorMessage(error)
   } finally {
     state.loading = false
-    renderItems()
+    render()
   }
 }
 
-/* ---------- form ---------- */
+/* ---------- handlers ---------- */
 
-function resetForm() {
-  form.reset()
-  state.editingId = null
-  formTitle.textContent = 'Add item'
-  submitBtn.textContent = 'Add item'
-  cancelEditBtn.classList.add('hidden')
-}
-
-function exitEditMode() {
-  resetForm()
-  setFormMessage('')
-}
-
-function startEdit(id) {
-  const item = state.items.find((entry) => entry._id === id)
-  if (!item) return
-
-  state.editingId = id
-  nameInput.value = item.name || ''
-  categoryInput.value = item.category || ''
-  quantityInput.value = item.quantity ?? ''
-  unitInput.value = item.unit || ''
-  minQuantityInput.value = item.minQuantity ?? ''
-  boughtOnInput.value = toDateInputValue(item.boughtOn)
-  expiresOnInput.value = toDateInputValue(item.expiresOn)
-
-  formTitle.textContent = 'Edit item'
-  submitBtn.textContent = 'Save changes'
-  cancelEditBtn.classList.remove('hidden')
-  setFormMessage('')
-
-  form.closest('.card').scrollIntoView({ behavior: 'smooth', block: 'start' })
-  nameInput.focus({ preventScroll: true })
-}
-
-function readForm() {
-  const name = nameInput.value.trim()
-  const category = categoryInput.value.trim()
-  const quantityRaw = quantityInput.value.trim()
-  const unit = unitInput.value
-  const minRaw = minQuantityInput.value.trim()
-  const boughtOn = boughtOnInput.value
-  const expiresOn = expiresOnInput.value
-
-  if (!name || !category || quantityRaw === '' || !unit) {
-    return { error: 'Please fill in name, category, quantity and unit.' }
+async function handleFormSubmit(values, editingId) {
+  if (editingId) {
+    await api.updateItem(editingId, values)
+  } else {
+    const created = await api.createItem(values)
+    // The backend currently drops category on create; save it right after.
+    if (values.category && created?._id && created.category !== values.category) {
+      try {
+        await api.updateItem(created._id, { category: values.category })
+      } catch {
+        // The item was created; the next list load will still succeed.
+      }
+    }
   }
 
-  const quantity = Number(quantityRaw)
-  if (!Number.isFinite(quantity) || quantity < 0) {
-    return { error: 'Quantity must be a number of 0 or more.' }
-  }
+  const message = editingId
+    ? `"${values.name}" updated.`
+    : `"${values.name}" added.`
 
-  const minQuantity = minRaw === '' ? 1 : Number(minRaw)
-  if (!Number.isFinite(minQuantity) || minQuantity < 0) {
-    return { error: 'Minimum quantity must be a number of 0 or more.' }
-  }
-
-  if (boughtOn && expiresOn && expiresOn < boughtOn) {
-    return { error: 'Expiry date cannot be before the bought date.' }
-  }
-
-  return { name, category, quantity, unit, minQuantity, boughtOn, expiresOn }
+  searchInput.value = ''
+  state.filter = 'all'
+  await loadItems(null)
+  return message
 }
 
-form.addEventListener('submit', async (event) => {
-  event.preventDefault()
+async function handleDelete(item) {
   if (state.busy) return
-
-  const values = readForm()
-  if (values.error) {
-    setFormMessage(values.error, 'error')
-    return
-  }
+  if (!window.confirm(`Delete "${item.name}"? This cannot be undone.`)) return
 
   state.busy = true
-  submitBtn.disabled = true
-  setFormMessage('Saving…')
-
   try {
-    if (state.editingId) {
-      // Send null for empty dates so they can be cleared on update.
-      await updateItem(state.editingId, {
-        ...values,
-        boughtOn: values.boughtOn || null,
-        expiresOn: values.expiresOn || null,
-      })
-    } else {
-      const payload = { ...values }
-      if (!payload.boughtOn) delete payload.boughtOn
-      if (!payload.expiresOn) delete payload.expiresOn
-      await createItem(payload)
-    }
-
-    const message = state.editingId
-      ? `"${values.name}" updated.`
-      : `"${values.name}" added.`
-
-    exitEditMode()
+    await api.deleteItem(item._id)
+    if (form.isEditing(item._id)) form.reset()
     searchInput.value = ''
+    state.filter = 'all'
     await loadItems(null)
-    setFormMessage(message, 'success')
+    setListMessage(`"${item.name}" deleted.`, 'success')
   } catch (error) {
-    setFormMessage(error.message, 'error')
+    setListMessage(api.getErrorMessage(error), 'error')
   } finally {
     state.busy = false
-    submitBtn.disabled = false
   }
-})
+}
 
-resetBtn.addEventListener('click', () => {
-  exitEditMode()
-})
+async function handleAdjustQuantity(item, direction) {
+  if (state.busy) return
 
-cancelEditBtn.addEventListener('click', () => {
-  exitEditMode()
-})
+  const current = Number(item.quantity ?? 0)
+  const next = Math.max(0, Math.round((current + direction) * 1000) / 1000)
+  if (next === current) return
 
-/* ---------- search ---------- */
+  const change = Math.round((next - current) * 1000) / 1000
+  const reason = change > 0 ? 'bought' : 'used'
+
+  state.busy = true
+  try {
+    await api.updateItemStock(item._id, change, reason)
+    await loadItems(state.query)
+  } catch (error) {
+    setListMessage(api.getErrorMessage(error), 'error')
+  } finally {
+    state.busy = false
+  }
+}
+
+/* ---------- events ---------- */
 
 searchForm.addEventListener('submit', (event) => {
   event.preventDefault()
@@ -386,56 +235,11 @@ clearSearchBtn.addEventListener('click', () => {
   loadItems(null)
 })
 
-/* ---------- item actions ---------- */
-
-itemsContainer.addEventListener('click', async (event) => {
-  const button = event.target.closest('button[data-action]')
-  if (!button || state.busy) return
-
-  const { action, id } = button.dataset
-  const item = state.items.find((entry) => entry._id === id)
-  if (!item) return
-
-  if (action === 'edit') {
-    startEdit(id)
-    return
-  }
-
-  if (action === 'delete') {
-    if (!window.confirm(`Delete "${item.name}"?`)) return
-    state.busy = true
-    try {
-      await deleteItem(id)
-      if (state.editingId === id) exitEditMode()
-      searchInput.value = ''
-      await loadItems(null)
-      setListMessage(`"${item.name}" deleted.`, 'success')
-    } catch (error) {
-      setListMessage(error.message, 'error')
-    } finally {
-      state.busy = false
-    }
-    return
-  }
-
-  if (action === 'increase' || action === 'decrease') {
-    const step = action === 'increase' ? 1 : -1
-    const nextQuantity = Math.max(
-      0,
-      Math.round((Number(item.quantity ?? 0) + step) * 1000) / 1000
-    )
-    if (nextQuantity === Number(item.quantity ?? 0)) return
-
-    state.busy = true
-    try {
-      await updateItem(id, { quantity: nextQuantity })
-      await loadItems(state.query)
-    } catch (error) {
-      setListMessage(error.message, 'error')
-    } finally {
-      state.busy = false
-    }
-  }
+tabsEl.addEventListener('click', (event) => {
+  const button = event.target.closest('button[data-filter]')
+  if (!button) return
+  state.filter = button.dataset.filter
+  render()
 })
 
 /* ---------- init ---------- */

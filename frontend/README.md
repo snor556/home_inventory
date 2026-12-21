@@ -16,15 +16,27 @@ Open the URL Vite prints (usually http://localhost:5173).
 
 The Vite dev server proxies `/api` to the backend. It reads `PORT` from
 `../backend/.env` and falls back to `5000`. To call a backend on another URL
-directly, set `VITE_API_URL` (for example `VITE_API_URL=http://localhost:5000/api`),
-and make sure CORS is enabled on the backend.
+directly, set `VITE_API_URL` (for example `VITE_API_URL=http://localhost:5000/api`).
+
+## Structure
+
+- `src/services/api.js` – axios client and calls for all backend endpoints
+- `src/components/ItemForm.js` – add/edit form with validation and error messages
+- `src/components/ItemList.js` – item cards with expiry/stock badges, edit,
+  delete and quantity +/- buttons
+- `src/utils/itemStatus.js` – expiry date formatting and status helpers
+- `src/main.js` – app state, search, tabs/filters and data loading
+- `src/style.css` – styles
 
 ## Features
 
-- List all inventory items
-- Add an item (name, category, quantity, unit, minimum quantity, dates)
-- Edit an item
+- List all inventory items with expiry badges (Fresh, Expires today/soon,
+  Expired, No expiry) and stock badges (Low stock, Finished)
+- Add and edit items with inline field validation and server error messages
 - Delete an item (with confirmation)
-- Quick quantity increase/decrease
-- Search by exact item name (uses `GET /api/items/search`)
-- Low stock, out of stock and expiry badges
+- Quick quantity +/- using `PATCH /api/items/:id/stock` (`bought` / `used`)
+- Search by exact item name (`GET /api/items/search`)
+- Tabs/filters:
+  - **All** – every item
+  - **Finished** – items with quantity `0`
+  - **Expiring** – expired items and items expiring within 3 days
